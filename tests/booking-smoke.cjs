@@ -1,0 +1,72 @@
+// GOph offline regression checks. No network, accounts, database writes or charges.
+// Run from repository root: node tests/booking-smoke.cjs
+function runSmoke(html) {
+ const script=html.match(/<script>([\s\S]*)<\/script>/)?.[1];
+ if(!script)throw Error('Application script not found');
+ new Function(script);
+ const names=['trackingStage','tripIsDone','driverBucket','pendingExpired','passengerTripGroup','passengerReadyTrip','driverOngoing','driverReadyTrip','driverScheduleOverlap','bookingTotal','serviceFee','remitAmounts','paymentGroup','journalState','resumePageValid','homeInboxEligible','canAcceptClientOffer','ownerBookingBucket','ownerBookingRows','commPollDelay','inboxPollDelay','pollDue','reputationSummary','criticalWritePath'];
+ const lines=names.map(n=>{const line=script.split('\n').find(s=>s.startsWith('function '+n+'('));if(!line)throw Error('Missing '+n);return line});
+ const constants=['const rideStages=','const criticalWrites='].map(n=>{const line=script.split('\n').find(s=>s.startsWith(n));if(!line)throw Error('Missing '+n);return line});
+ const f=new Function(constants.concat(lines).join('\n')+'\nreturn {'+names.join(',')+'}')();
+ const now=Date.UTC(2026,10,29,12),at=h=>new Date(now+h*3600000).toISOString();
+ const trip={id:'a',status:'open',departure_at:at(1)}, active={status:'confirmed',ride_stage:'in_transit',trip},done={...active,ride_stage:'completed'},waiting={status:'pending',confirmation_deadline:at(1),trip},expired={...waiting,confirmation_deadline:at(-1)},request={status:'matched',booking_id:'b',departure_at:at(1)};
+ const pay={fee_mode:'postpaid',status:'simulated_paid'},record={at:now,token:'test',state:'pending'};
+ const cases=[
+ ['fare: 2 seats plus fee',f.bookingTotal(2,1500,f.serviceFee(2,1500))===3300],
+ ['fee: decimal rounding',f.serviceFee(3,123.45)===37.04],
+ ['pending cannot track',f.trackingStage(waiting,trip)===-1],
+ ['confirmed stage',f.trackingStage({...active,ride_stage:'confirmed'},trip)===0],
+ ['on the way',f.trackingStage({...active,ride_stage:'on_the_way'},trip)===1],
+ ['arrived',f.trackingStage({...active,ride_stage:'arrived'},trip)===2],
+ ['in transit',f.trackingStage(active,trip)===3],
+ ['completed',f.tripIsDone(done,trip)],
+ ['cancelled cannot track',f.trackingStage({...active,status:'cancelled'},trip)===-1],
+ ['expired confirmation',f.pendingExpired(expired,now)],
+ ['valid confirmation',!f.pendingExpired(waiting,now)],
+ ['driver completed grouping',f.driverBucket(done)==='completed'],
+ ['passenger ready grouping',f.passengerTripGroup(request,now)==='ready'],
+ ['future ride grouping',f.passengerTripGroup({...request,departure_at:at(4)},now)==='scheduled'],
+ ['waiting grouping',f.passengerTripGroup({status:'awaiting_driver'},now)==='waiting'],
+ ['history grouping',f.passengerTripGroup({status:'cancelled'},now)==='history'],
+ ['single ride resume',f.passengerReadyTrip([request],now)===request],
+ ['multiple rides do not auto-select',f.passengerReadyTrip([request,{status:'open'}],now)===null],
+ ['driver ongoing priority',f.driverReadyTrip([active,{...waiting}],now)===active],
+ ['schedule conflict',f.driverScheduleOverlap([active],{trip:{id:'b',departure_at:at(4)}},now)===active],
+ ['completed does not block schedule',f.driverScheduleOverlap([done],{trip:{id:'b',departure_at:at(4)}},now)===null],
+ ['same trip not conflicting',f.driverScheduleOverlap([active],{trip},now)===null],
+ ['available offer accepted',f.canAcceptClientOffer({status:'open'},{status:'pending',available:true,fare_per_seat:500})],
+ ['unavailable offer blocked',!f.canAcceptClientOffer({status:'open'},{status:'pending',available:false,fare_per_seat:500})],
+ ['closed request offer blocked',!f.canAcceptClientOffer({status:'matched'},{status:'pending',available:true,fare_per_seat:500})],
+ ['payment due',f.paymentGroup(pay)==='due'],
+ ['payment submitted',f.paymentGroup({...pay,remitted_at:at(0)})==='submitted'],
+ ['payment verified',f.paymentGroup({...pay,remittance_verified_at:at(0)})==='settled'],
+ ['void payment',f.paymentGroup({...pay,status:'void'})==='closed'],
+ ['submitted amount excluded from due',f.remitAmounts({postpaid_due:800,postpaid_submitted:300,postpaid_committed:900}).due===500],
+ ['fee limit remaining',f.remitAmounts({postpaid_committed:900}).remaining===100],
+ ['blocked flag retained',f.remitAmounts({postpaid_blocked:true}).blocked],
+ ['recovery pending',f.journalState(record,now)==='pending'],
+ ['interrupted write becomes uncertain',f.journalState(record,now+36000)==='uncertain'],
+ ['invalid journal rejected',f.journalState({at:now},now)==='none'],
+ ['saved screen accepted',f.resumePageValid({role:'driver',savedAt:now},now)],
+ ['stale screen rejected',!f.resumePageValid({role:'driver',savedAt:now-8*86400000},now)],
+ ['invalid role rejected',!f.resumePageValid({role:'unknown',savedAt:now},now)],
+ ['home includes active',f.homeInboxEligible(active,now)],
+ ['home excludes completed',!f.homeInboxEligible(done,now)],
+ ['home excludes expired',!f.homeInboxEligible(expired,now)],
+ ['owner active filter',f.ownerBookingRows([active,done,waiting],'active',now).length===1],
+ ['owner expired filter',f.ownerBookingBucket(expired,now)==='closed'],
+ ['active chat poll interval',f.commPollDelay('chat','active',false)===4000],
+ ['history poll interval',f.inboxPollDelay('driverinbox','history',false)===24000],
+ ['reconnect forced poll',f.pollDue('a',now,'a',8000,now,true)],
+ ['ratings invalid rejected',f.reputationSummary({count:1,average:9}).rating===null],
+ ['ratings valid formatted',f.reputationSummary({count:2,average:4.5}).rating==='4.5'],
+ ['critical booking write guarded',f.criticalWritePath('/rest/v1/rpc/go_post_request_v17','POST',{})],
+ ['payment status read not guarded',!f.criticalWritePath('/functions/v1/go-remit-checkout','POST',{action:'status'})]
+ ];
+ return cases.map(([name,passed])=>({name,passed:!!passed}));
+}
+const fs=require('node:fs');
+const results=runSmoke(fs.readFileSync(require('node:path').join(__dirname,'..','beta.html'),'utf8'));
+for(const r of results)console.log((r.passed?'PASS ':'FAIL ')+r.name);
+console.log(results.filter(r=>r.passed).length+'/'+results.length+' passed');
+if(results.some(r=>!r.passed))process.exitCode=1;
