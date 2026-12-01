@@ -4,7 +4,7 @@ self.addEventListener('install',()=>self.skipWaiting());self.addEventListener('a
 const goBadgeCache='go-home-badge-v1',goBadgeKey=new URL('/__go_internal_badge_state__',self.location.origin).href;
 const goNoticeId=x=>typeof x==='string'&&/^[0-9a-f-]{36}$/i.test(x);
 function goBadgeReduce(prev,msg,now=Date.now()){
-  if(msg.type==='clear')return {owner:null,at:now,ids:[],seen:[],recent:[]};
+  if(msg.type==='clear'){if(prev?.owner&&msg.owner&&prev.owner!==msg.owner)return prev;return {owner:null,at:now,ids:[],seen:[],recent:[]}}
   if(msg.type==='sync'){
     if(!goNoticeId(msg.owner)||!Number.isFinite(msg.at)||!Array.isArray(msg.ids))return prev;
     if(prev?.at>msg.at)return prev;
@@ -33,7 +33,7 @@ function goBadgeUpdate(msg){
     if(state!==before)await cache.put(goBadgeKey,new Response(JSON.stringify(state),{headers:{'Content-Type':'application/json'}}));
     const count=state.ids.length;
     try{if(count&&typeof self.navigator.setAppBadge==='function')await self.navigator.setAppBadge(count);else if(!count&&typeof self.navigator.clearAppBadge==='function')await self.navigator.clearAppBadge()}catch{}
-    if(msg.type==='clear'||msg.type==='read'||(msg.type==='sync'&&state!==before&&msg.ids.length<100)){
+    if((msg.type==='clear'&&state!==before)||(msg.type==='read'&&state!==before)||(msg.type==='sync'&&state!==before&&msg.ids.length<100)){
       try{const active=new Set(state.ids),read=new Set(msg.type==='read'?msg.ids:[]);for(const n of await self.registration.getNotifications()){const id=n.data?.notice;if(msg.type==='clear'||(goNoticeId(id)&&(msg.type==='read'?read.has(id):!active.has(id)&&n.timestamp<msg.at)))n.close()}}catch{}
     }
   });goBadgeQueue=work.catch(()=>{});return goBadgeQueue;
