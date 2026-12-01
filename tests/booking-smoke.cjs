@@ -4,7 +4,7 @@ function runSmoke(html) {
  const script=html.match(/<script>([\s\S]*)<\/script>/)?.[1];
  if(!script)throw Error('Application script not found');
  new Function(script);
- const names=['driverShareConsentValid','driverShareAllowed','smartDriverAction','smartDriverSteps','driverLockDecision','homeFeeState','tripSearchTime','rideModeCopy','rideModeHTML','trackingStage','tripIsDone','driverBucket','pendingExpired','passengerTripGroup','passengerReadyTrip','driverOngoing','driverReadyTrip','driverScheduleOverlap','bookingTotal','serviceFee','remitAmounts','paymentGroup','journalState','resumePageValid','homeInboxEligible','canAcceptClientOffer','normalizePHPhone','passengerContactRequired','driverPendingConfirmationCount','driverQuickConfirmEligible','noticeSyncPlan','driverHomeStatsValues','ownerBookingBucket','ownerBookingRows','commPollDelay','inboxPollDelay','pollDue','reputationSummary','criticalWritePath'];
+ const names=['liveFixFresh','driverShareConsentValid','driverShareAllowed','smartDriverAction','smartDriverSteps','driverLockDecision','homeFeeState','tripSearchTime','rideModeCopy','rideModeHTML','trackingStage','tripIsDone','driverBucket','pendingExpired','passengerTripGroup','passengerReadyTrip','driverOngoing','driverReadyTrip','driverScheduleOverlap','bookingTotal','serviceFee','remitAmounts','paymentGroup','journalState','resumePageValid','homeInboxEligible','canAcceptClientOffer','normalizePHPhone','passengerContactRequired','driverPendingConfirmationCount','driverQuickConfirmEligible','noticeSyncPlan','driverHomeStatsValues','ownerBookingBucket','ownerBookingRows','commPollDelay','inboxPollDelay','pollDue','reputationSummary','criticalWritePath'];
  const lines=names.map(n=>{const line=script.split('\n').find(s=>s.startsWith('function '+n+'('));if(!line)throw Error('Missing '+n);return line});
  const constants=['const rideStages=','const criticalWrites='].map(n=>{const line=script.split('\n').find(s=>s.startsWith(n));if(!line)throw Error('Missing '+n);return line});
  const f=new Function(constants.concat(lines).join('\n')+'\nreturn {'+names.join(',')+'}')();
@@ -26,6 +26,8 @@ function runSmoke(html) {
  const lockHTML=new Function('homeFeeState','money','btn',lockLine+';return driverLockHTML')(f.homeFeeState,n=>'PHP '+Number(n).toFixed(2),(l,a,id)=>'<button data-a="'+a+'" data-id="'+id+'">'+l+'</button>');
  const lockBase={feeKnown:true,feeBlocked:true,due:1000,submitted:0,uncollected:0};
  const cases=[
+ ['fresh upload eligible for sharing status',f.liveFixFresh(now-15000,now)],
+ ['stale or absent upload cannot be called live',!f.liveFixFresh(now-31000,now)&&!f.liveFixFresh(undefined,now)&&!f.liveFixFresh(now+1,now)],
  ['driver auto resume requires explicit consent',!f.driverShareAllowed('driver',1,true,true,'granted',false)],
  ['driver auto resume only with granted permission',!f.driverShareAllowed('driver',1,true,true,'prompt',true)&&!f.driverShareAllowed('driver',1,true,true,'denied',true)],
  ['driver auto resume only in visible trip',!f.driverShareAllowed('driver',1,true,false,'granted',true)],
