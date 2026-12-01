@@ -4,7 +4,7 @@ function runSmoke(html) {
  const script=html.match(/<script>([\s\S]*)<\/script>/)?.[1];
  if(!script)throw Error('Application script not found');
  new Function(script);
- const names=['liveFixFresh','driverShareConsentValid','driverShareAllowed','smartDriverAction','smartDriverSteps','driverLockDecision','homeFeeState','tripSearchTime','rideModeCopy','rideModeHTML','trackingStage','tripIsDone','driverBucket','pendingExpired','passengerTripGroup','passengerReadyTrip','driverOngoing','driverReadyTrip','driverScheduleOverlap','bookingTotal','serviceFee','remitAmounts','paymentGroup','journalState','resumePageValid','homeInboxEligible','canAcceptClientOffer','normalizePHPhone','passengerContactRequired','driverPendingConfirmationCount','driverQuickConfirmEligible','noticeSyncPlan','driverHomeStatsValues','ownerBookingBucket','ownerBookingRows','commPollDelay','inboxPollDelay','pollDue','reputationSummary','criticalWritePath'];
+ const names=['autoTripLocationAllowed','passengerEtaTarget','passengerEtaFresh','passengerEtaHeadline','liveFixFresh','driverShareConsentValid','driverShareAllowed','smartDriverAction','smartDriverSteps','driverLockDecision','homeFeeState','tripSearchTime','rideModeCopy','rideModeHTML','trackingStage','tripIsDone','driverBucket','pendingExpired','passengerTripGroup','passengerReadyTrip','driverOngoing','driverReadyTrip','driverScheduleOverlap','bookingTotal','serviceFee','remitAmounts','paymentGroup','journalState','resumePageValid','homeInboxEligible','canAcceptClientOffer','normalizePHPhone','passengerContactRequired','driverPendingConfirmationCount','driverQuickConfirmEligible','noticeSyncPlan','driverHomeStatsValues','ownerBookingBucket','ownerBookingRows','commPollDelay','inboxPollDelay','pollDue','reputationSummary','criticalWritePath'];
  const lines=names.map(n=>{const line=script.split('\n').find(s=>s.startsWith('function '+n+'('));if(!line)throw Error('Missing '+n);return line});
  const constants=['const rideStages=','const criticalWrites='].map(n=>{const line=script.split('\n').find(s=>s.startsWith(n));if(!line)throw Error('Missing '+n);return line});
  const f=new Function(constants.concat(lines).join('\n')+'\nreturn {'+names.join(',')+'}')();
@@ -25,7 +25,19 @@ function runSmoke(html) {
  const lockLine=script.split('\n').find(s=>s.startsWith('function driverLockHTML('));
  const lockHTML=new Function('homeFeeState','money','btn',lockLine+';return driverLockHTML')(f.homeFeeState,n=>'PHP '+Number(n).toFixed(2),(l,a,id)=>'<button data-a="'+a+'" data-id="'+id+'">'+l+'</button>');
  const lockBase={feeKnown:true,feeBlocked:true,due:1000,submitted:0,uncollected:0};
+ const eta={target:'pickup',seconds:300,km:2,at:now-1000,gpsAt:at(0)};
  const cases=[
+ ['both confirmed roles can auto-share', ['driver','passenger'].every(role=>f.autoTripLocationAllowed(role,1,true,true,'granted',true))],
+ ['no sharing without setup and granted permission',!f.autoTripLocationAllowed('passenger',1,true,true,'granted',false)&&!f.autoTripLocationAllowed('driver',1,true,true,'prompt',true)],
+ ['no sharing outside active visible eligible trip',!f.autoTripLocationAllowed('passenger',4,true,true,'granted',true)&&!f.autoTripLocationAllowed('driver',1,false,true,'granted',true)&&!f.autoTripLocationAllowed('driver',1,true,false,'granted',true)],
+ ['admin cannot auto-share',!f.autoTripLocationAllowed('admin',1,true,true,'granted',true)],
+ ['pickup ETA before boarding',f.passengerEtaTarget(0)==='pickup'&&f.passengerEtaTarget(1)==='pickup'],
+ ['destination ETA after boarding',f.passengerEtaTarget(3)==='dropoff'],
+ ['no ETA at pickup or completion',f.passengerEtaTarget(2)===null&&f.passengerEtaTarget(4)===null],
+ ['road ETA is fresh and stage-specific',f.passengerEtaFresh(eta,'pickup',now)&&!f.passengerEtaFresh(eta,'dropoff',now)],
+ ['stale GPS and expired ETA rejected',!f.passengerEtaFresh({...eta,gpsAt:new Date(now-91000).toISOString()},'pickup',now)&&!f.passengerEtaFresh({...eta,at:now-91000},'pickup',now)],
+ ['no fabricated or invalid road estimate',!f.passengerEtaFresh({...eta,seconds:NaN},'pickup',now)&&!f.passengerEtaFresh(null,'pickup',now)],
+ ['arrived headline is explicit',f.passengerEtaHeadline(2)==='Driver has arrived'],
  ['fresh upload eligible for sharing status',f.liveFixFresh(now-15000,now)],
  ['stale or absent upload cannot be called live',!f.liveFixFresh(now-31000,now)&&!f.liveFixFresh(undefined,now)&&!f.liveFixFresh(now+1,now)],
  ['driver auto resume requires explicit consent',!f.driverShareAllowed('driver',1,true,true,'granted',false)],
