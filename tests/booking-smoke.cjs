@@ -4,7 +4,7 @@ function runSmoke(html) {
  const script=html.match(/<script>([\s\S]*)<\/script>/)?.[1];
  if(!script)throw Error('Application script not found');
  new Function(script);
- const names=['trackingStage','tripIsDone','driverBucket','pendingExpired','passengerTripGroup','passengerReadyTrip','driverOngoing','driverReadyTrip','driverScheduleOverlap','bookingTotal','serviceFee','remitAmounts','paymentGroup','journalState','resumePageValid','homeInboxEligible','canAcceptClientOffer','driverPendingConfirmationCount','driverHomeStatsValues','ownerBookingBucket','ownerBookingRows','commPollDelay','inboxPollDelay','pollDue','reputationSummary','criticalWritePath'];
+ const names=['trackingStage','tripIsDone','driverBucket','pendingExpired','passengerTripGroup','passengerReadyTrip','driverOngoing','driverReadyTrip','driverScheduleOverlap','bookingTotal','serviceFee','remitAmounts','paymentGroup','journalState','resumePageValid','homeInboxEligible','canAcceptClientOffer','normalizePHPhone','passengerContactRequired','driverPendingConfirmationCount','driverHomeStatsValues','ownerBookingBucket','ownerBookingRows','commPollDelay','inboxPollDelay','pollDue','reputationSummary','criticalWritePath'];
  const lines=names.map(n=>{const line=script.split('\n').find(s=>s.startsWith('function '+n+'('));if(!line)throw Error('Missing '+n);return line});
  const constants=['const rideStages=','const criticalWrites='].map(n=>{const line=script.split('\n').find(s=>s.startsWith(n));if(!line)throw Error('Missing '+n);return line});
  const f=new Function(constants.concat(lines).join('\n')+'\nreturn {'+names.join(',')+'}')();
@@ -35,6 +35,12 @@ function runSmoke(html) {
  ['completed does not block schedule',f.driverScheduleOverlap([done],{trip:{id:'b',departure_at:at(4)}},now)===null],
  ['same trip not conflicting',f.driverScheduleOverlap([active],{trip},now)===null],
  ['available offer accepted',f.canAcceptClientOffer({status:'open',departure_at:at(1)},{status:'pending',available:true,fare_per_seat:500},now)],
+ ['new passenger setup required',f.passengerContactRequired('passenger','home',null)],
+ ['existing contact opens home',!f.passengerContactRequired('passenger','home','+639123456789')],
+ ['booking quote requires contact',f.passengerContactRequired('passenger','quote',null)],
+ ['existing trips stay accessible',!f.passengerContactRequired('passenger','bookings',null)&&!f.passengerContactRequired('passenger','chat',null)],
+ ['driver and admin not gated',!f.passengerContactRequired('driver','home',null)&&!f.passengerContactRequired('admin','home',null)],
+ ['invalid contact requires setup',f.passengerContactRequired('passenger','home','123')],
  ['expired offer blocked',!f.canAcceptClientOffer({status:'open',departure_at:at(-1)},{status:'pending',available:true,fare_per_seat:500},now)],
  ['missing departure blocked',!f.canAcceptClientOffer({status:'open'},{status:'pending',available:true,fare_per_seat:500},now)],
  ['negative fare blocked',!f.canAcceptClientOffer({status:'open',departure_at:at(1)},{status:'pending',available:true,fare_per_seat:-1},now)],
