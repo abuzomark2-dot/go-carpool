@@ -19,7 +19,17 @@ function runSmoke(html) {
  mockMode.value='later';sync(mock);const laterState=!mockSchedule.hidden&&!mockDay.disabled&&!mockTime.disabled&&mockDay.required&&mockTime.required&&mockButton.dataset.id==='now'&&mockSubmit.textContent==='Find drivers for later';
  mockMode.value='now';sync(mock);const backState=mockSchedule.hidden&&mockDay.disabled&&mockDay.value==='2026-12-02'&&mockTime.value==='12:00';
  mock.id='editrequestform';mockSubmit.textContent='Save changes';sync(mock);
+ const feeHTMLLine=script.split('\n').find(s=>s.startsWith('function driverHomeFeeHTML('));
+ const htmlForFee=new Function('homeFeeState','money','ico','btn',feeHTMLLine+';return driverHomeFeeHTML')(f.homeFeeState,n=>'PHP '+Number(n).toFixed(2),()=>'',(label,a,id)=>'<button data-a="'+a+'" data-id="'+id+'">'+label+'</button>');
+ const feeBase={feeKnown:true,feeBlocked:true,due:450,submitted:0,uncollected:0};
  const cases=[
+ ['clear balance hides payment panel',htmlForFee({...feeBase,feeBlocked:false})===''],
+ ['configured checkout shows correct amount cents',htmlForFee({...feeBase,gateway:{configured:true}}).includes('pay|45000')],
+ ['unknown gateway cannot start payment or simulation',!htmlForFee({...feeBase,gateway:null,pilot:true}).includes('data-a="homefeepay"')],
+ ['open checkout is resumed not recreated',htmlForFee({...feeBase,gateway:{configured:true,state:'open',checkout_url:'https://checkout.paymongo.com/test'}}).includes('data-id="resume"')&&!htmlForFee({...feeBase,gateway:{configured:true,state:'open',checkout_url:'https://checkout.paymongo.com/test'}}).includes('pay|')],
+ ['submitted balance has no new checkout',!htmlForFee({...feeBase,due:0,submitted:450,gateway:{configured:true}}).includes('data-a="homefeepay"')],
+ ['uncollected fees have no pay action',!htmlForFee({...feeBase,due:0,uncollected:450,gateway:{configured:true}}).includes('data-a="homefeepay"')],
+ ['pilot option explicitly test and requires gateway disabled',htmlForFee({...feeBase,pilot:true,gateway:{configured:false}}).includes('pilot|45000')&&htmlForFee({...feeBase,pilot:true,gateway:{configured:false}}).includes('No real money moves')],
  ['missing balance not treated as clear',f.homeFeeState(null)==='unknown'],
  ['unknown fee summary remains unknown',f.homeFeeState({feeKnown:false,feeBlocked:false})==='unknown'],
  ['server clear booking state',f.homeFeeState({feeKnown:true,feeBlocked:false})==='clear'],
