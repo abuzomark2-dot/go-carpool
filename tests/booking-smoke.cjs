@@ -4,7 +4,7 @@ function runSmoke(html) {
  const script=html.match(/<script>([\s\S]*)<\/script>/)?.[1];
  if(!script)throw Error('Application script not found');
  new Function(script);
- const names=['smartDriverAction','smartDriverSteps','driverLockDecision','homeFeeState','tripSearchTime','rideModeCopy','rideModeHTML','trackingStage','tripIsDone','driverBucket','pendingExpired','passengerTripGroup','passengerReadyTrip','driverOngoing','driverReadyTrip','driverScheduleOverlap','bookingTotal','serviceFee','remitAmounts','paymentGroup','journalState','resumePageValid','homeInboxEligible','canAcceptClientOffer','normalizePHPhone','passengerContactRequired','driverPendingConfirmationCount','driverQuickConfirmEligible','noticeSyncPlan','driverHomeStatsValues','ownerBookingBucket','ownerBookingRows','commPollDelay','inboxPollDelay','pollDue','reputationSummary','criticalWritePath'];
+ const names=['liveFixFresh','driverShareConsentValid','driverShareAllowed','smartDriverAction','smartDriverSteps','driverLockDecision','homeFeeState','tripSearchTime','rideModeCopy','rideModeHTML','trackingStage','tripIsDone','driverBucket','pendingExpired','passengerTripGroup','passengerReadyTrip','driverOngoing','driverReadyTrip','driverScheduleOverlap','bookingTotal','serviceFee','remitAmounts','paymentGroup','journalState','resumePageValid','homeInboxEligible','canAcceptClientOffer','normalizePHPhone','passengerContactRequired','driverPendingConfirmationCount','driverQuickConfirmEligible','noticeSyncPlan','driverHomeStatsValues','ownerBookingBucket','ownerBookingRows','commPollDelay','inboxPollDelay','pollDue','reputationSummary','criticalWritePath'];
  const lines=names.map(n=>{const line=script.split('\n').find(s=>s.startsWith('function '+n+'('));if(!line)throw Error('Missing '+n);return line});
  const constants=['const rideStages=','const criticalWrites='].map(n=>{const line=script.split('\n').find(s=>s.startsWith(n));if(!line)throw Error('Missing '+n);return line});
  const f=new Function(constants.concat(lines).join('\n')+'\nreturn {'+names.join(',')+'}')();
@@ -26,6 +26,18 @@ function runSmoke(html) {
  const lockHTML=new Function('homeFeeState','money','btn',lockLine+';return driverLockHTML')(f.homeFeeState,n=>'PHP '+Number(n).toFixed(2),(l,a,id)=>'<button data-a="'+a+'" data-id="'+id+'">'+l+'</button>');
  const lockBase={feeKnown:true,feeBlocked:true,due:1000,submitted:0,uncollected:0};
  const cases=[
+ ['fresh upload eligible for sharing status',f.liveFixFresh(now-15000,now)],
+ ['stale or absent upload cannot be called live',!f.liveFixFresh(now-31000,now)&&!f.liveFixFresh(undefined,now)&&!f.liveFixFresh(now+1,now)],
+ ['driver auto resume requires explicit consent',!f.driverShareAllowed('driver',1,true,true,'granted',false)],
+ ['driver auto resume only with granted permission',!f.driverShareAllowed('driver',1,true,true,'prompt',true)&&!f.driverShareAllowed('driver',1,true,true,'denied',true)],
+ ['driver auto resume only in visible trip',!f.driverShareAllowed('driver',1,true,false,'granted',true)],
+ ['driver auto resume requires server eligibility',!f.driverShareAllowed('driver',1,false,true,'granted',true)],
+ ['driver auto resume stops on completed trip',!f.driverShareAllowed('driver',4,true,true,'granted',true)],
+ ['passenger never automatically starts by driver preference',!f.driverShareAllowed('passenger',1,true,true,'granted',true)],
+ ['authorized visible active trip can resume',f.driverShareAllowed('driver',1,true,true,'granted',true)&&f.driverShareAllowed('driver',3,true,true,'granted',true)],
+ ['consent expiry and future dates rejected',!f.driverShareConsentValid(now-86400000,now)&&!f.driverShareConsentValid(now+1,now)],
+ ['recent consent accepted',f.driverShareConsentValid(now-1000,now)],
+ ['invalid consent rejected',!f.driverShareConsentValid(null,now)&&!f.driverShareConsentValid('yes',now)],
  ['confirmed has one start navigation action',f.smartDriverAction(0).target==='startnav'],
  ['en route has boarding action',f.smartDriverAction(1).target==='boardnav'],
  ['waiting passenger has same boarding action',f.smartDriverAction(2).target==='boardnav'],
