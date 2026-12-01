@@ -4,7 +4,7 @@ function runSmoke(html) {
  const script=html.match(/<script>([\s\S]*)<\/script>/)?.[1];
  if(!script)throw Error('Application script not found');
  new Function(script);
- const names=['driverLockDecision','homeFeeState','tripSearchTime','rideModeCopy','rideModeHTML','trackingStage','tripIsDone','driverBucket','pendingExpired','passengerTripGroup','passengerReadyTrip','driverOngoing','driverReadyTrip','driverScheduleOverlap','bookingTotal','serviceFee','remitAmounts','paymentGroup','journalState','resumePageValid','homeInboxEligible','canAcceptClientOffer','normalizePHPhone','passengerContactRequired','driverPendingConfirmationCount','driverQuickConfirmEligible','noticeSyncPlan','driverHomeStatsValues','ownerBookingBucket','ownerBookingRows','commPollDelay','inboxPollDelay','pollDue','reputationSummary','criticalWritePath'];
+ const names=['smartDriverAction','smartDriverSteps','driverLockDecision','homeFeeState','tripSearchTime','rideModeCopy','rideModeHTML','trackingStage','tripIsDone','driverBucket','pendingExpired','passengerTripGroup','passengerReadyTrip','driverOngoing','driverReadyTrip','driverScheduleOverlap','bookingTotal','serviceFee','remitAmounts','paymentGroup','journalState','resumePageValid','homeInboxEligible','canAcceptClientOffer','normalizePHPhone','passengerContactRequired','driverPendingConfirmationCount','driverQuickConfirmEligible','noticeSyncPlan','driverHomeStatsValues','ownerBookingBucket','ownerBookingRows','commPollDelay','inboxPollDelay','pollDue','reputationSummary','criticalWritePath'];
  const lines=names.map(n=>{const line=script.split('\n').find(s=>s.startsWith('function '+n+'('));if(!line)throw Error('Missing '+n);return line});
  const constants=['const rideStages=','const criticalWrites='].map(n=>{const line=script.split('\n').find(s=>s.startsWith(n));if(!line)throw Error('Missing '+n);return line});
  const f=new Function(constants.concat(lines).join('\n')+'\nreturn {'+names.join(',')+'}')();
@@ -26,6 +26,19 @@ function runSmoke(html) {
  const lockHTML=new Function('homeFeeState','money','btn',lockLine+';return driverLockHTML')(f.homeFeeState,n=>'PHP '+Number(n).toFixed(2),(l,a,id)=>'<button data-a="'+a+'" data-id="'+id+'">'+l+'</button>');
  const lockBase={feeKnown:true,feeBlocked:true,due:1000,submitted:0,uncollected:0};
  const cases=[
+ ['confirmed has one start navigation action',f.smartDriverAction(0).target==='startnav'],
+ ['en route has boarding action',f.smartDriverAction(1).target==='boardnav'],
+ ['waiting passenger has same boarding action',f.smartDriverAction(2).target==='boardnav'],
+ ['on trip keeps verified completion',f.smartDriverAction(3).target==='completed'],
+ ['completed has no next action',f.smartDriverAction(4)===null],
+ ['start uses existing backend stage',String(f.smartDriverSteps('confirmed','startnav'))==='on_the_way'],
+ ['boarding combines arrival and boarding sequentially',String(f.smartDriverSteps('on_the_way','boardnav'))==='arrived,in_transit'],
+ ['boarding after waiting does not repeat arrival',String(f.smartDriverSteps('arrived','boardnav'))==='in_transit'],
+ ['optional waiting step valid',String(f.smartDriverSteps('on_the_way','arrived'))==='arrived'],
+ ['no boarding before starting pickup',f.smartDriverSteps('confirmed','boardnav').length===0],
+ ['no restarting a trip',f.smartDriverSteps('in_transit','startnav').length===0],
+ ['no repeating boarding after partial or full completion',f.smartDriverSteps('in_transit','boardnav').length===0&&f.smartDriverSteps('completed','boardnav').length===0],
+ ['arrival cannot regress a trip',f.smartDriverSteps('in_transit','arrived').length===0],
  ['confirmed blocked balance locks home',f.driverLockDecision(lockBase,'unknown')==='locked'],
  ['verified settlement unlocks home',f.driverLockDecision({feeKnown:true,feeBlocked:false},'locked')==='clear'],
  ['failed read cannot unlock prior lock',f.driverLockDecision(null,'locked')==='locked'],
