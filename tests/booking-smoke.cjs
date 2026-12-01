@@ -4,7 +4,7 @@ function runSmoke(html) {
  const script=html.match(/<script>([\s\S]*)<\/script>/)?.[1];
  if(!script)throw Error('Application script not found');
  new Function(script);
- const names=['trackingStage','tripIsDone','driverBucket','pendingExpired','passengerTripGroup','passengerReadyTrip','driverOngoing','driverReadyTrip','driverScheduleOverlap','bookingTotal','serviceFee','remitAmounts','paymentGroup','journalState','resumePageValid','homeInboxEligible','canAcceptClientOffer','normalizePHPhone','passengerContactRequired','driverPendingConfirmationCount','driverQuickConfirmEligible','noticeSyncPlan','driverHomeStatsValues','ownerBookingBucket','ownerBookingRows','commPollDelay','inboxPollDelay','pollDue','reputationSummary','criticalWritePath'];
+ const names=['smartDriverAction','smartDriverSteps','trackingStage','tripIsDone','driverBucket','pendingExpired','passengerTripGroup','passengerReadyTrip','driverOngoing','driverReadyTrip','driverScheduleOverlap','bookingTotal','serviceFee','remitAmounts','paymentGroup','journalState','resumePageValid','homeInboxEligible','canAcceptClientOffer','normalizePHPhone','passengerContactRequired','driverPendingConfirmationCount','driverQuickConfirmEligible','noticeSyncPlan','driverHomeStatsValues','ownerBookingBucket','ownerBookingRows','commPollDelay','inboxPollDelay','pollDue','reputationSummary','criticalWritePath'];
  const lines=names.map(n=>{const line=script.split('\n').find(s=>s.startsWith('function '+n+'('));if(!line)throw Error('Missing '+n);return line});
  const constants=['const rideStages=','const criticalWrites='].map(n=>{const line=script.split('\n').find(s=>s.startsWith(n));if(!line)throw Error('Missing '+n);return line});
  const f=new Function(constants.concat(lines).join('\n')+'\nreturn {'+names.join(',')+'}')();
@@ -12,6 +12,19 @@ function runSmoke(html) {
  const trip={id:'a',status:'open',departure_at:at(1)}, active={status:'confirmed',ride_stage:'in_transit',trip},done={...active,ride_stage:'completed'},waiting={status:'pending',confirmation_deadline:at(1),trip},expired={...waiting,confirmation_deadline:at(-1)},request={status:'matched',booking_id:'b',departure_at:at(1)};
  const pay={fee_mode:'postpaid',status:'simulated_paid'},record={at:now,token:'test',state:'pending'};
  const cases=[
+ ['start and navigate is one action',f.smartDriverAction(0).target==='startnav'],
+ ['board directly from en route',f.smartDriverAction(1).target==='boardnav'],
+ ['board after arrival',f.smartDriverAction(2).target==='boardnav'],
+ ['finish keeps payment flow',f.smartDriverAction(3).target==='completed'],
+ ['completed has no progress action',f.smartDriverAction(4)===null],
+ ['start records on the way',String(f.smartDriverSteps('confirmed','startnav'))==='on_the_way'],
+ ['boarding records arrival then boarding',String(f.smartDriverSteps('on_the_way','boardnav'))==='arrived,in_transit'],
+ ['boarding after arrival records only boarding',String(f.smartDriverSteps('arrived','boardnav'))==='in_transit'],
+ ['waiting arrival stays optional',String(f.smartDriverSteps('on_the_way','arrived'))==='arrived'],
+ ['cannot board before pickup begins',f.smartDriverSteps('confirmed','boardnav').length===0],
+ ['cannot board completed ride',f.smartDriverSteps('completed','boardnav').length===0],
+ ['cannot restart ride in transit',f.smartDriverSteps('in_transit','startnav').length===0],
+ ['cannot repeat arrival',f.smartDriverSteps('arrived','arrived').length===0],
  ['fare: 2 seats plus fee',f.bookingTotal(2,1500,f.serviceFee(2,1500))===3300],
  ['fee: decimal rounding',f.serviceFee(3,123.45)===37.04],
  ['pending cannot track',f.trackingStage(waiting,trip)===-1],
