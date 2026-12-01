@@ -4,7 +4,7 @@ function runSmoke(html) {
  const script=html.match(/<script>([\s\S]*)<\/script>/)?.[1];
  if(!script)throw Error('Application script not found');
  new Function(script);
- const names=['trackingStage','tripIsDone','driverBucket','pendingExpired','passengerTripGroup','passengerReadyTrip','driverOngoing','driverReadyTrip','driverScheduleOverlap','bookingTotal','serviceFee','remitAmounts','paymentGroup','journalState','resumePageValid','homeInboxEligible','canAcceptClientOffer','normalizePHPhone','passengerContactRequired','driverPendingConfirmationCount','driverHomeStatsValues','ownerBookingBucket','ownerBookingRows','commPollDelay','inboxPollDelay','pollDue','reputationSummary','criticalWritePath'];
+ const names=['trackingStage','tripIsDone','driverBucket','pendingExpired','passengerTripGroup','passengerReadyTrip','driverOngoing','driverReadyTrip','driverScheduleOverlap','bookingTotal','serviceFee','remitAmounts','paymentGroup','journalState','resumePageValid','homeInboxEligible','canAcceptClientOffer','normalizePHPhone','passengerContactRequired','driverPendingConfirmationCount','driverQuickConfirmEligible','noticeSyncPlan','driverHomeStatsValues','ownerBookingBucket','ownerBookingRows','commPollDelay','inboxPollDelay','pollDue','reputationSummary','criticalWritePath'];
  const lines=names.map(n=>{const line=script.split('\n').find(s=>s.startsWith('function '+n+'('));if(!line)throw Error('Missing '+n);return line});
  const constants=['const rideStages=','const criticalWrites='].map(n=>{const line=script.split('\n').find(s=>s.startsWith(n));if(!line)throw Error('Missing '+n);return line});
  const f=new Function(constants.concat(lines).join('\n')+'\nreturn {'+names.join(',')+'}')();
@@ -44,6 +44,14 @@ function runSmoke(html) {
  ['expired offer blocked',!f.canAcceptClientOffer({status:'open',departure_at:at(-1)},{status:'pending',available:true,fare_per_seat:500},now)],
  ['missing departure blocked',!f.canAcceptClientOffer({status:'open'},{status:'pending',available:true,fare_per_seat:500},now)],
  ['negative fare blocked',!f.canAcceptClientOffer({status:'open',departure_at:at(1)},{status:'pending',available:true,fare_per_seat:-1},now)],
+ ['ready driver quick confirmation',f.driverQuickConfirmEligible({...waiting,payment:{fare_total:500,platform_fee:50,status:'pending'}},true,now)],
+ ['unverified driver no quick confirmation',!f.driverQuickConfirmEligible({...waiting,payment:{fare_total:500,platform_fee:50}},false,now)],
+ ['expired booking no quick confirmation',!f.driverQuickConfirmEligible({...expired,payment:{fare_total:500,platform_fee:50}},true,now)],
+ ['already agreed no quick confirmation',!f.driverQuickConfirmEligible({...waiting,driver_agreed_at:at(0),payment:{fare_total:500,platform_fee:50}},true,now)],
+ ['missing fare no quick confirmation',!f.driverQuickConfirmEligible(waiting,true,now)],
+ ['booking event refreshes rides and inbox',f.noticeSyncPlan([{kind:'booking',booking_id:'b'}]).rides&&f.noticeSyncPlan([{kind:'booking',booking_id:'b'}]).bookings],
+ ['chat event refreshes messages not ride feed',f.noticeSyncPlan([{kind:'chat',booking_id:'b'}]).chat&&!f.noticeSyncPlan([{kind:'chat',booking_id:'b'}]).rides&&!f.noticeSyncPlan([{kind:'chat',booking_id:'b'}]).bookings],
+ ['read alert does not trigger sync',!f.noticeSyncPlan([{kind:'booking',read_at:at(0)}]).bookings],
  ['direct pending booking counted',f.driverPendingConfirmationCount([],[{...waiting,id:'b'}],now)===1],
  ['same booking counted once',f.driverPendingConfirmationCount([{status:'awaiting_driver',booking_id:'b',departure_at:at(1)}],[{...waiting,id:'b'}],now)===1],
  ['agreed booking not counted',f.driverPendingConfirmationCount([{status:'awaiting_driver',booking_id:'b',departure_at:at(1)}],[{...waiting,id:'b',driver_agreed_at:at(0)}],now)===0],
