@@ -4,7 +4,7 @@ function runSmoke(html) {
  const script=html.match(/<script>([\s\S]*)<\/script>/)?.[1];
  if(!script)throw Error('Application script not found');
  new Function(script);
- const names=['rideModeCopy','rideModeHTML','trackingStage','tripIsDone','driverBucket','pendingExpired','passengerTripGroup','passengerReadyTrip','driverOngoing','driverReadyTrip','driverScheduleOverlap','bookingTotal','serviceFee','remitAmounts','paymentGroup','journalState','resumePageValid','homeInboxEligible','canAcceptClientOffer','normalizePHPhone','passengerContactRequired','driverPendingConfirmationCount','driverQuickConfirmEligible','noticeSyncPlan','driverHomeStatsValues','ownerBookingBucket','ownerBookingRows','commPollDelay','inboxPollDelay','pollDue','reputationSummary','criticalWritePath'];
+ const names=['tripSearchTime','rideModeCopy','rideModeHTML','trackingStage','tripIsDone','driverBucket','pendingExpired','passengerTripGroup','passengerReadyTrip','driverOngoing','driverReadyTrip','driverScheduleOverlap','bookingTotal','serviceFee','remitAmounts','paymentGroup','journalState','resumePageValid','homeInboxEligible','canAcceptClientOffer','normalizePHPhone','passengerContactRequired','driverPendingConfirmationCount','driverQuickConfirmEligible','noticeSyncPlan','driverHomeStatsValues','ownerBookingBucket','ownerBookingRows','commPollDelay','inboxPollDelay','pollDue','reputationSummary','criticalWritePath'];
  const lines=names.map(n=>{const line=script.split('\n').find(s=>s.startsWith('function '+n+'('));if(!line)throw Error('Missing '+n);return line});
  const constants=['const rideStages=','const criticalWrites='].map(n=>{const line=script.split('\n').find(s=>s.startsWith(n));if(!line)throw Error('Missing '+n);return line});
  const f=new Function(constants.concat(lines).join('\n')+'\nreturn {'+names.join(',')+'}')();
@@ -19,7 +19,19 @@ function runSmoke(html) {
  mockMode.value='later';sync(mock);const laterState=!mockSchedule.hidden&&!mockDay.disabled&&!mockTime.disabled&&mockDay.required&&mockTime.required&&mockButton.dataset.id==='now'&&mockSubmit.textContent==='Find drivers for later';
  mockMode.value='now';sync(mock);const backState=mockSchedule.hidden&&mockDay.disabled&&mockDay.value==='2026-12-02'&&mockTime.value==='12:00';
  mock.id='editrequestform';mockSubmit.textContent='Save changes';sync(mock);
+ const searchLine=script.split('\n').find(s=>s.startsWith('function passengerSearchingCard('));
+ const renderSearch=new Function('tripSearchTime','esc','passengerTripMenu','bookingListRoute','bookingListMeta','btn','clientOfferCard',searchLine+';return passengerSearchingCard')(f.tripSearchTime,String,()=>'<details>Trip details</details>',()=>'<div>Route</div>',()=>'<div>Ride now</div>',(l,a,id)=>'<button data-a="'+a+'" data-id="'+id+'">'+l+'</button>',()=>'<div>Past offer</div>');
+ const sampleSearch=renderSearch({id:'request-1',ride_now:true,departure_at:new Date(Date.now()+600000).toISOString()},[]);
  const cases=[
+ ['search countdown uses actual departure',f.tripSearchTime(at(1),now)==='Search ends in 60 min'],
+ ['countdown rounds remaining minutes up',f.tripSearchTime(new Date(now+1000).toISOString(),now)==='Search ends in 1 min'],
+ ['elapsed deadline does not claim server cancellation',f.tripSearchTime(at(-1),now)==='Checking request status'],
+ ['invalid deadline omitted',f.tripSearchTime('invalid',now)===''],
+ ['single searching status and progress',sampleSearch.split('Finding drivers').length===2&&sampleSearch.includes('go-search-line')],
+ ['search keeps edit and cancel actions',sampleSearch.includes('data-a="editrequest"')&&sampleSearch.includes('data-a="cancelrequest"')],
+ ['search keeps trip details and real deadline',sampleSearch.includes('Trip details')&&sampleSearch.includes('data-search-end')],
+ ['scheduled search has no ASAP deadline',!renderSearch({id:'r',ride_now:false,departure_at:at(1)},[]).includes('data-search-end')],
+ ['past offers retained',renderSearch({id:'r',ride_now:false},[{}]).includes('Past offers (1)')],
  ['ride now default',f.rideModeCopy(undefined).mode==='now'&&f.rideModeCopy(undefined).target==='later'],
  ['schedule toggle returns to now',f.rideModeCopy('later').target==='now'],
  ['one departure toggle',f.rideModeHTML('now').split('data-a="ridemode"').length===2],
