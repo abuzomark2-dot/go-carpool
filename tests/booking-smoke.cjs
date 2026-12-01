@@ -4,7 +4,7 @@ function runSmoke(html) {
  const script=html.match(/<script>([\s\S]*)<\/script>/)?.[1];
  if(!script)throw Error('Application script not found');
  new Function(script);
- const names=['trackingStage','tripIsDone','driverBucket','pendingExpired','passengerTripGroup','passengerReadyTrip','driverOngoing','driverReadyTrip','driverScheduleOverlap','bookingTotal','serviceFee','remitAmounts','paymentGroup','journalState','resumePageValid','homeInboxEligible','canAcceptClientOffer','ownerBookingBucket','ownerBookingRows','commPollDelay','inboxPollDelay','pollDue','reputationSummary','criticalWritePath'];
+ const names=['trackingStage','tripIsDone','driverBucket','pendingExpired','passengerTripGroup','passengerReadyTrip','driverOngoing','driverReadyTrip','driverScheduleOverlap','bookingTotal','serviceFee','remitAmounts','paymentGroup','journalState','resumePageValid','homeInboxEligible','canAcceptClientOffer','driverPendingConfirmationCount','driverHomeStatsValues','ownerBookingBucket','ownerBookingRows','commPollDelay','inboxPollDelay','pollDue','reputationSummary','criticalWritePath'];
  const lines=names.map(n=>{const line=script.split('\n').find(s=>s.startsWith('function '+n+'('));if(!line)throw Error('Missing '+n);return line});
  const constants=['const rideStages=','const criticalWrites='].map(n=>{const line=script.split('\n').find(s=>s.startsWith(n));if(!line)throw Error('Missing '+n);return line});
  const f=new Function(constants.concat(lines).join('\n')+'\nreturn {'+names.join(',')+'}')();
@@ -34,9 +34,20 @@ function runSmoke(html) {
  ['schedule conflict',f.driverScheduleOverlap([active],{trip:{id:'b',departure_at:at(4)}},now)===active],
  ['completed does not block schedule',f.driverScheduleOverlap([done],{trip:{id:'b',departure_at:at(4)}},now)===null],
  ['same trip not conflicting',f.driverScheduleOverlap([active],{trip},now)===null],
- ['available offer accepted',f.canAcceptClientOffer({status:'open'},{status:'pending',available:true,fare_per_seat:500})],
- ['unavailable offer blocked',!f.canAcceptClientOffer({status:'open'},{status:'pending',available:false,fare_per_seat:500})],
- ['closed request offer blocked',!f.canAcceptClientOffer({status:'matched'},{status:'pending',available:true,fare_per_seat:500})],
+ ['available offer accepted',f.canAcceptClientOffer({status:'open',departure_at:at(1)},{status:'pending',available:true,fare_per_seat:500},now)],
+ ['expired offer blocked',!f.canAcceptClientOffer({status:'open',departure_at:at(-1)},{status:'pending',available:true,fare_per_seat:500},now)],
+ ['missing departure blocked',!f.canAcceptClientOffer({status:'open'},{status:'pending',available:true,fare_per_seat:500},now)],
+ ['negative fare blocked',!f.canAcceptClientOffer({status:'open',departure_at:at(1)},{status:'pending',available:true,fare_per_seat:-1},now)],
+ ['direct pending booking counted',f.driverPendingConfirmationCount([],[{...waiting,id:'b'}],now)===1],
+ ['same booking counted once',f.driverPendingConfirmationCount([{status:'awaiting_driver',booking_id:'b',departure_at:at(1)}],[{...waiting,id:'b'}],now)===1],
+ ['agreed booking not counted',f.driverPendingConfirmationCount([{status:'awaiting_driver',booking_id:'b',departure_at:at(1)}],[{...waiting,id:'b',driver_agreed_at:at(0)}],now)===0],
+ ['expired booking not counted',f.driverPendingConfirmationCount([],[{...expired,id:'b'}],now)===0],
+ ['feed fallback pending counted',f.driverPendingConfirmationCount([{status:'awaiting_driver',booking_id:'b',departure_at:at(1)}],[],now)===1],
+ ['feed expired not counted',f.driverPendingConfirmationCount([{status:'awaiting_driver',booking_id:'b',departure_at:at(1),confirmation_deadline:at(-1)}],[],now)===0],
+ ['finance outage preserves bookings',f.driverHomeStatsValues([active],null).bookings.length===1&&f.driverHomeStatsValues([active],null).earned===null],
+ ['booking outage preserves finance',f.driverHomeStatsValues(null,{today_driver_fares:900,today_paid_trips:2,postpaid_due:500,postpaid_submitted:100}).earned===900&&f.driverHomeStatsValues(null,{today_driver_fares:900}).bookings===null],
+ ['unavailable offer blocked',!f.canAcceptClientOffer({status:'open',departure_at:at(1)},{status:'pending',available:false,fare_per_seat:500},now)],
+ ['closed request offer blocked',!f.canAcceptClientOffer({status:'matched',departure_at:at(1)},{status:'pending',available:true,fare_per_seat:500},now)],
  ['payment due',f.paymentGroup(pay)==='due'],
  ['payment submitted',f.paymentGroup({...pay,remitted_at:at(0)})==='submitted'],
  ['payment verified',f.paymentGroup({...pay,remittance_verified_at:at(0)})==='settled'],
@@ -55,7 +66,9 @@ function runSmoke(html) {
  ['home excludes expired',!f.homeInboxEligible(expired,now)],
  ['owner active filter',f.ownerBookingRows([active,done,waiting],'active',now).length===1],
  ['owner expired filter',f.ownerBookingBucket(expired,now)==='closed'],
- ['active chat poll interval',f.commPollDelay('chat','active',false)===4000],
+ ['active chat poll minimum interval',f.commPollDelay('chat','active',false)===3000],
+ ['active chat scheduler',script.includes('setInterval(pollComms,4000)')],
+ ['chat failure backs off',f.commPollDelay('chat','active',true)===12000],
  ['history poll interval',f.inboxPollDelay('driverinbox','history',false)===24000],
  ['reconnect forced poll',f.pollDue('a',now,'a',8000,now,true)],
  ['ratings invalid rejected',f.reputationSummary({count:1,average:9}).rating===null],
