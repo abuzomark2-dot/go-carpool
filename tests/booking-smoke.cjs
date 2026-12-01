@@ -4,7 +4,7 @@ function runSmoke(html) {
  const script=html.match(/<script>([\s\S]*)<\/script>/)?.[1];
  if(!script)throw Error('Application script not found');
  new Function(script);
- const names=['tripSearchTime','rideModeCopy','rideModeHTML','trackingStage','tripIsDone','driverBucket','pendingExpired','passengerTripGroup','passengerReadyTrip','driverOngoing','driverReadyTrip','driverScheduleOverlap','bookingTotal','serviceFee','remitAmounts','paymentGroup','journalState','resumePageValid','homeInboxEligible','canAcceptClientOffer','normalizePHPhone','passengerContactRequired','driverPendingConfirmationCount','driverQuickConfirmEligible','noticeSyncPlan','driverHomeStatsValues','ownerBookingBucket','ownerBookingRows','commPollDelay','inboxPollDelay','pollDue','reputationSummary','criticalWritePath'];
+ const names=['driverLockDecision','homeFeeState','tripSearchTime','rideModeCopy','rideModeHTML','trackingStage','tripIsDone','driverBucket','pendingExpired','passengerTripGroup','passengerReadyTrip','driverOngoing','driverReadyTrip','driverScheduleOverlap','bookingTotal','serviceFee','remitAmounts','paymentGroup','journalState','resumePageValid','homeInboxEligible','canAcceptClientOffer','normalizePHPhone','passengerContactRequired','driverPendingConfirmationCount','driverQuickConfirmEligible','noticeSyncPlan','driverHomeStatsValues','ownerBookingBucket','ownerBookingRows','commPollDelay','inboxPollDelay','pollDue','reputationSummary','criticalWritePath'];
  const lines=names.map(n=>{const line=script.split('\n').find(s=>s.startsWith('function '+n+'('));if(!line)throw Error('Missing '+n);return line});
  const constants=['const rideStages=','const criticalWrites='].map(n=>{const line=script.split('\n').find(s=>s.startsWith(n));if(!line)throw Error('Missing '+n);return line});
  const f=new Function(constants.concat(lines).join('\n')+'\nreturn {'+names.join(',')+'}')();
@@ -22,7 +22,22 @@ function runSmoke(html) {
  const searchLine=script.split('\n').find(s=>s.startsWith('function passengerSearchingCard('));
  const renderSearch=new Function('tripSearchTime','esc','passengerTripMenu','bookingListRoute','bookingListMeta','btn','clientOfferCard',searchLine+';return passengerSearchingCard')(f.tripSearchTime,String,()=>'<details>Trip details</details>',()=>'<div>Route</div>',()=>'<div>Ride now</div>',(l,a,id)=>'<button data-a="'+a+'" data-id="'+id+'">'+l+'</button>',()=>'<div>Past offer</div>');
  const sampleSearch=renderSearch({id:'request-1',ride_now:true,departure_at:new Date(Date.now()+600000).toISOString()},[]);
+ const lockLine=script.split('\n').find(s=>s.startsWith('function driverLockHTML('));
+ const lockHTML=new Function('homeFeeState','money','btn',lockLine+';return driverLockHTML')(f.homeFeeState,n=>'PHP '+Number(n).toFixed(2),(l,a,id)=>'<button data-a="'+a+'" data-id="'+id+'">'+l+'</button>');
+ const lockBase={feeKnown:true,feeBlocked:true,due:1000,submitted:0,uncollected:0};
  const cases=[
+ ['confirmed blocked balance locks home',f.driverLockDecision(lockBase,'unknown')==='locked'],
+ ['verified settlement unlocks home',f.driverLockDecision({feeKnown:true,feeBlocked:false},'locked')==='clear'],
+ ['failed read cannot unlock prior lock',f.driverLockDecision(null,'locked')==='locked'],
+ ['unknown new account not falsely locked',f.driverLockDecision(null,'unknown')==='unknown'],
+ ['lock shows server amount and provider cents',lockHTML({...lockBase,gateway:{configured:true}}).includes('PHP 1000.00')&&lockHTML({...lockBase,gateway:{configured:true}}).includes('pay|100000')],
+ ['pending verification no new pay action',!lockHTML({...lockBase,due:0,submitted:1000,gateway:{configured:true}}).includes('data-a="homefeepay"')],
+ ['open checkout resumes rather than creating',lockHTML({...lockBase,gateway:{state:'open',configured:true,checkout_url:'https://checkout.paymongo.com/test'}}).includes('data-id="resume"')&&!lockHTML({...lockBase,gateway:{state:'open',configured:true,checkout_url:'https://checkout.paymongo.com/test'}}).includes('pay|')],
+ ['unknown gateway does not offer simulation',!lockHTML({...lockBase,gateway:null,pilot:true}).includes('data-a="homefeepay"')],
+ ['pilot clearly labeled and scoped',lockHTML({...lockBase,gateway:{configured:false},pilot:true}).includes('pilot|100000')&&lockHTML({...lockBase,gateway:{configured:false},pilot:true}).includes('No real money moves')],
+ ['existing rides support and account remain available', ['driverinbox','support','profile'].every(k=>lockHTML(lockBase).includes('data-id="'+k+'"'))],
+ ['unknown balance no pay action',!lockHTML({...lockBase,feeKnown:false,gateway:{configured:true}}).includes('data-a="homefeepay"')],
+ ['credit summary missing not verified',!f.driverHomeStatsValues([],null).feeKnown],
  ['search countdown uses actual departure',f.tripSearchTime(at(1),now)==='Search ends in 60 min'],
  ['countdown rounds remaining minutes up',f.tripSearchTime(new Date(now+1000).toISOString(),now)==='Search ends in 1 min'],
  ['elapsed deadline does not claim server cancellation',f.tripSearchTime(at(-1),now)==='Checking request status'],
