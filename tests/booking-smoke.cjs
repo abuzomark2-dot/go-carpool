@@ -4,7 +4,7 @@ function runSmoke(html) {
  const script=html.match(/<script>([\s\S]*)<\/script>/)?.[1];
  if(!script)throw Error('Application script not found');
  new Function(script);
- const names=['rideModeCopy','rideModeHTML','trackingStage','tripIsDone','driverBucket','pendingExpired','passengerTripGroup','passengerReadyTrip','driverOngoing','driverReadyTrip','driverScheduleOverlap','bookingTotal','serviceFee','remitAmounts','paymentGroup','journalState','resumePageValid','homeInboxEligible','canAcceptClientOffer','normalizePHPhone','passengerContactRequired','driverPendingConfirmationCount','driverQuickConfirmEligible','noticeSyncPlan','driverHomeStatsValues','ownerBookingBucket','ownerBookingRows','commPollDelay','inboxPollDelay','pollDue','reputationSummary','criticalWritePath'];
+ const names=['homeFeeState','rideModeCopy','rideModeHTML','trackingStage','tripIsDone','driverBucket','pendingExpired','passengerTripGroup','passengerReadyTrip','driverOngoing','driverReadyTrip','driverScheduleOverlap','bookingTotal','serviceFee','remitAmounts','paymentGroup','journalState','resumePageValid','homeInboxEligible','canAcceptClientOffer','normalizePHPhone','passengerContactRequired','driverPendingConfirmationCount','driverQuickConfirmEligible','noticeSyncPlan','driverHomeStatsValues','ownerBookingBucket','ownerBookingRows','commPollDelay','inboxPollDelay','pollDue','reputationSummary','criticalWritePath'];
  const lines=names.map(n=>{const line=script.split('\n').find(s=>s.startsWith('function '+n+'('));if(!line)throw Error('Missing '+n);return line});
  const constants=['const rideStages=','const criticalWrites='].map(n=>{const line=script.split('\n').find(s=>s.startsWith(n));if(!line)throw Error('Missing '+n);return line});
  const f=new Function(constants.concat(lines).join('\n')+'\nreturn {'+names.join(',')+'}')();
@@ -20,6 +20,15 @@ function runSmoke(html) {
  mockMode.value='now';sync(mock);const backState=mockSchedule.hidden&&mockDay.disabled&&mockDay.value==='2026-12-02'&&mockTime.value==='12:00';
  mock.id='editrequestform';mockSubmit.textContent='Save changes';sync(mock);
  const cases=[
+ ['missing balance not treated as clear',f.homeFeeState(null)==='unknown'],
+ ['unknown fee summary remains unknown',f.homeFeeState({feeKnown:false,feeBlocked:false})==='unknown'],
+ ['server clear booking state',f.homeFeeState({feeKnown:true,feeBlocked:false})==='clear'],
+ ['blocked with due amount',f.homeFeeState({feeKnown:true,feeBlocked:true,due:450})==='due'],
+ ['existing checkout takes priority',f.homeFeeState({feeKnown:true,feeBlocked:true,due:450,gateway:{state:'open'}})==='checkout'],
+ ['submitted balance not repayable',f.homeFeeState({feeKnown:true,feeBlocked:true,due:0,submitted:450})==='review'],
+ ['uncollected fees need trip completion',f.homeFeeState({feeKnown:true,feeBlocked:true,due:0,submitted:0})==='uncollected'],
+ ['summary unavailable is not verified',!f.driverHomeStatsValues([],null).feeKnown],
+ ['known zero fee balance is verified',f.driverHomeStatsValues([],{postpaid_blocked:false,postpaid_due:0,postpaid_submitted:0}).feeKnown],
  ['ride now default',f.rideModeCopy(undefined).mode==='now'&&f.rideModeCopy(undefined).target==='later'],
  ['schedule toggle returns to now',f.rideModeCopy('later').target==='now'],
  ['one departure toggle',f.rideModeHTML('now').split('data-a="ridemode"').length===2],
