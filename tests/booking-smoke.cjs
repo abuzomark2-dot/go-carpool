@@ -4,7 +4,7 @@ function runSmoke(html) {
  const script=html.match(/<script>([\s\S]*)<\/script>/)?.[1];
  if(!script)throw Error('Application script not found');
  new Function(script);
- const names=['smartDriverAction','smartDriverSteps','trackingStage','tripIsDone','driverBucket','pendingExpired','passengerTripGroup','passengerReadyTrip','driverOngoing','driverReadyTrip','driverScheduleOverlap','bookingTotal','serviceFee','remitAmounts','paymentGroup','journalState','resumePageValid','homeInboxEligible','canAcceptClientOffer','normalizePHPhone','passengerContactRequired','driverPendingConfirmationCount','driverQuickConfirmEligible','noticeSyncPlan','driverHomeStatsValues','ownerBookingBucket','ownerBookingRows','commPollDelay','inboxPollDelay','pollDue','reputationSummary','criticalWritePath'];
+ const names=['driverHomePrimary','smartDriverAction','smartDriverSteps','trackingStage','tripIsDone','driverBucket','pendingExpired','passengerTripGroup','passengerReadyTrip','driverOngoing','driverReadyTrip','driverScheduleOverlap','bookingTotal','serviceFee','remitAmounts','paymentGroup','journalState','resumePageValid','homeInboxEligible','canAcceptClientOffer','normalizePHPhone','passengerContactRequired','driverPendingConfirmationCount','driverQuickConfirmEligible','noticeSyncPlan','driverHomeStatsValues','ownerBookingBucket','ownerBookingRows','commPollDelay','inboxPollDelay','pollDue','reputationSummary','criticalWritePath'];
  const lines=names.map(n=>{const line=script.split('\n').find(s=>s.startsWith('function '+n+'('));if(!line)throw Error('Missing '+n);return line});
  const constants=['const rideStages=','const criticalWrites='].map(n=>{const line=script.split('\n').find(s=>s.startsWith(n));if(!line)throw Error('Missing '+n);return line});
  const f=new Function(constants.concat(lines).join('\n')+'\nreturn {'+names.join(',')+'}')();
@@ -12,6 +12,12 @@ function runSmoke(html) {
  const trip={id:'a',status:'open',departure_at:at(1)}, active={status:'confirmed',ride_stage:'in_transit',trip},done={...active,ride_stage:'completed'},waiting={status:'pending',confirmation_deadline:at(1),trip},expired={...waiting,confirmation_deadline:at(-1)},request={status:'matched',booking_id:'b',departure_at:at(1)};
  const pay={fee_mode:'postpaid',status:'simulated_paid'},record={at:now,token:'test',state:'pending'};
  const cases=[
+ ['ongoing ride stays first',f.driverHomePrimary(active,done,[waiting],[],[done])===active],
+ ['ready ride precedes waiting',f.driverHomePrimary(null,active,[waiting],[],[done])===active],
+ ['waiting ride before future rides',f.driverHomePrimary(null,null,[waiting],[],[done])===waiting],
+ ['counter offer precedes future ride',f.driverHomePrimary(null,null,[],[{}],[done])===null],
+ ['future ride remains accessible',f.driverHomePrimary(null,null,[],[],[done])===done],
+ ['empty home has no selected ride',f.driverHomePrimary(null,null,[],[],[])===null],
  ['start and navigate is one action',f.smartDriverAction(0).target==='startnav'],
  ['board directly from en route',f.smartDriverAction(1).target==='boardnav'],
  ['board after arrival',f.smartDriverAction(2).target==='boardnav'],
