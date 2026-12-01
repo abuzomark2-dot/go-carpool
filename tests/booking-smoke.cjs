@@ -4,14 +4,31 @@ function runSmoke(html) {
  const script=html.match(/<script>([\s\S]*)<\/script>/)?.[1];
  if(!script)throw Error('Application script not found');
  new Function(script);
- const names=['trackingStage','tripIsDone','driverBucket','pendingExpired','passengerTripGroup','passengerReadyTrip','driverOngoing','driverReadyTrip','driverScheduleOverlap','bookingTotal','serviceFee','remitAmounts','paymentGroup','journalState','resumePageValid','homeInboxEligible','canAcceptClientOffer','normalizePHPhone','passengerContactRequired','driverPendingConfirmationCount','driverQuickConfirmEligible','noticeSyncPlan','driverHomeStatsValues','ownerBookingBucket','ownerBookingRows','commPollDelay','inboxPollDelay','pollDue','reputationSummary','criticalWritePath'];
+ const names=['rideModeCopy','rideModeHTML','trackingStage','tripIsDone','driverBucket','pendingExpired','passengerTripGroup','passengerReadyTrip','driverOngoing','driverReadyTrip','driverScheduleOverlap','bookingTotal','serviceFee','remitAmounts','paymentGroup','journalState','resumePageValid','homeInboxEligible','canAcceptClientOffer','normalizePHPhone','passengerContactRequired','driverPendingConfirmationCount','driverQuickConfirmEligible','noticeSyncPlan','driverHomeStatsValues','ownerBookingBucket','ownerBookingRows','commPollDelay','inboxPollDelay','pollDue','reputationSummary','criticalWritePath'];
  const lines=names.map(n=>{const line=script.split('\n').find(s=>s.startsWith('function '+n+'('));if(!line)throw Error('Missing '+n);return line});
  const constants=['const rideStages=','const criticalWrites='].map(n=>{const line=script.split('\n').find(s=>s.startsWith(n));if(!line)throw Error('Missing '+n);return line});
  const f=new Function(constants.concat(lines).join('\n')+'\nreturn {'+names.join(',')+'}')();
  const now=Date.UTC(2026,10,29,12),at=h=>new Date(now+h*3600000).toISOString();
  const trip={id:'a',status:'open',departure_at:at(1)}, active={status:'confirmed',ride_stage:'in_transit',trip},done={...active,ride_stage:'completed'},waiting={status:'pending',confirmation_deadline:at(1),trip},expired={...waiting,confirmation_deadline:at(-1)},request={status:'matched',booking_id:'b',departure_at:at(1)};
  const pay={fee_mode:'postpaid',status:'simulated_paid'},record={at:now,token:'test',state:'pending'};
+ const mockSchedule={hidden:false},mockTitle={},mockHint={},mockButton={dataset:{},setAttribute(k,v){this[k]=v}},mockSubmit={},mockMode={value:'now'},mockDay={value:'2026-12-02'},mockTime={value:'12:00'};
+ const mock={id:'postrequest',elements:{namedItem:k=>({ride_mode:mockMode,day:mockDay,time:mockTime})[k]},querySelector:k=>({'.schedule-fields':mockSchedule,'[data-ride-timing-title]':mockTitle,'[data-ride-timing-hint]':mockHint,'.ride-timing-switch':mockButton,'button[type="submit"]':mockSubmit})[k]};
+ const syncLine=script.split('\n').find(s=>s.startsWith('function syncRideMode('));
+ const sync=new Function('rideModeCopy','tripDate','syncBookingDate',syncLine+';return syncRideMode')(f.rideModeCopy,()=> '2026-12-02',()=>{});
+ sync(mock);const nowState=mockSchedule.hidden&&mockDay.disabled&&mockTime.disabled&&!mockDay.required&&!mockTime.required&&mockButton.dataset.id==='later'&&mockSubmit.textContent==='Find drivers now';
+ mockMode.value='later';sync(mock);const laterState=!mockSchedule.hidden&&!mockDay.disabled&&!mockTime.disabled&&mockDay.required&&mockTime.required&&mockButton.dataset.id==='now'&&mockSubmit.textContent==='Find drivers for later';
+ mockMode.value='now';sync(mock);const backState=mockSchedule.hidden&&mockDay.disabled&&mockDay.value==='2026-12-02'&&mockTime.value==='12:00';
+ mock.id='editrequestform';mockSubmit.textContent='Save changes';sync(mock);
  const cases=[
+ ['ride now default',f.rideModeCopy(undefined).mode==='now'&&f.rideModeCopy(undefined).target==='later'],
+ ['schedule toggle returns to now',f.rideModeCopy('later').target==='now'],
+ ['one departure toggle',f.rideModeHTML('now').split('data-a="ridemode"').length===2],
+ ['now has explicit action',f.rideModeHTML('now').includes('Schedule later')&&f.rideModeHTML('now').includes('Ride now')],
+ ['schedule is accessible',f.rideModeHTML('later').includes('aria-expanded="true"')],
+ ['now disables date validation',nowState],
+ ['schedule requires date and time',laterState],
+ ['switch back preserves date and time',backState],
+ ['edit submit stays save changes',mockSubmit.textContent==='Save changes'],
  ['fare: 2 seats plus fee',f.bookingTotal(2,1500,f.serviceFee(2,1500))===3300],
  ['fee: decimal rounding',f.serviceFee(3,123.45)===37.04],
  ['pending cannot track',f.trackingStage(waiting,trip)===-1],
